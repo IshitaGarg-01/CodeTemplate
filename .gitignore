@@ -1,0 +1,9 @@
+.DS_Store
+/code
+/codeforces
+/codeforces.bin
+/codeforces.dSYM/
+/main
+/practice.exe
+*.o
+*.out

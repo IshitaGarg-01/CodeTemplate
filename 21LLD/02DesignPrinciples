@@ -1,0 +1,13 @@
+General Software Design Principles
+    KISS (keep it simple, stupid) - keep code simple as much as possible.
+    DRY (Do not repeat) - don't repeat the code
+    YAGNI (you aren't gonna need it) - don't think about never occuring future
+    Separation of concerns
+    Law of demeter - direct call method which will give you the value.
+
+SOLID Principles
+    SRP (single responsibility principle) - keep class focused on its name
+    OCP (open/close principle) - support future requirements without modifying the existing code
+    LSP (liskov substitution principle) - prevent brittle heirarchies that break at runtime (penguin can't fly, so base class bird must not have fly method)
+    ISP (interface segregation principle) - keep interfaces clean and focused (break down into smaller interfaces, instead of bigger ones. helps in creating classes with different behaviours)
+    DSP (dependency inversion principle) - decouple business logic from Implementation details (always try to depend on abstractions, not concrete classes)

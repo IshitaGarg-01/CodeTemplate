@@ -1,0 +1,21 @@
+Requirements -> Entities -> class design -> Implementation -> Extensibility
+
+
+Requirements:
+    Happy path (primary capabilities)
+    Rules and ending
+    Error handling (invalid input/action)
+    Scope boundries (UI, storage, networking, concurrency, Extensibility)
+
+Entities:
+    if something changing state or managing the rules, it deserves a Entities
+    if its just info attached to something, its not a class.
+
+    What drives the flow
+    which Entities have durable state
+    dependencies on each other (has-a, uses, contains)
+    where specific rules will live
+
+class design:
+    attributes
+    methods
