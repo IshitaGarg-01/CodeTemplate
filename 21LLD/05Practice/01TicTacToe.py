@@ -41,12 +41,14 @@ class Player:
     def get_mark(self):
         return self._mark
 
-class Bot(Player):
-    def __init__(self, name: str, mark: str):
-        super().__init__(name, mark)
 
-    def choose_move(self, board: "Board"):
-        return board.get_random_empty_cell()
+
+class GameState(Enum):
+    PLAYING = "playing"
+    WON = "won"
+    DRAW = "draw"
+
+
 
 class Board:
     def __init__(self, size: int):
@@ -78,31 +80,39 @@ class Board:
         # self._diags = 0
         # self._anti_diags = 0
 
-        dir = [
-            [[0,1]],
-            [[1,0]],
-            [[1,1]],
-            [[1,-1]],
-        ]
+        col_win=True
+        for j in range(self._size):
+            if self._board[row][j]!=mark:
+                col_win=False
+                break
+        if col_win:
+            return True
+        
+        row_win=True
+        for i in range(self._size):
+            if board[i][col]!=mark:
+                row_win=False
+                break
 
-        for d in dir:
-            count = 1
-            x = row
-            y = col
-            while x >= 0 and x < self._size and y >= 0 and y < self._size and self._board[x][y] == mark:
-                x += d[0]
-                y += d[1]
-                count += 1
+        if row_win:
+            return True
 
-            x = row
-            y = col
-            while x >= 0 and x < self._size and y >= 0 and y < self._size and self._board[x][y] == mark:
-                x -= d[0]
-                y -= d[1]
-                count += 1
+        left_diag_win=True
+        for i in range(self._size):
+            if self._board[i][i]!=mark:
+                left_diag_win=False
+                break
+        if left_diag_win:
+            return True
 
-            if count == self._size:
-                return True
+        right_diag_win=True
+        for i in range(self._size):
+            if self._board[i][self._size-1-i]!=mark:
+                right_diag_win=False
+                break
+        if right_diag_win:
+            return True
+        
         return False
 
     def is_full(self):
@@ -122,10 +132,7 @@ class Board:
             print("-" * (4 * self._size - 1))
         print()
 
-class GameState(Enum):
-    PLAYING = "playing"
-    WON = "won"
-    DRAW = "draw"
+
 
 class Game:
     def __init__(self, size: int, player1: Player, player2: Player, observers: List[GameObserver]):
@@ -196,6 +203,14 @@ class Game:
     def notify(self):
         for observer in self._observers:
             observer.update(self)
+
+class Bot(Player):
+    def __init__(self, name: str, mark: str):
+        super().__init__(name, mark)
+
+    def choose_move(self, board: "Board"):
+        return board.get_random_empty_cell()
+
 
 class GameManager:
     _instance : Optional[GameManager] = None
@@ -292,4 +307,6 @@ game2.makemove(2,2,game2.get_current_player())
 game2.display()
 print(game2.get_state())
 print(game2.get_winner())
+
+
 

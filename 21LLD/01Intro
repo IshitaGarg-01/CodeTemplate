@@ -19,3 +19,34 @@ Entities:
 class design:
     attributes
     methods
+
+
+    45-Minute LLD Interview Delivery Framework
+
+1. Clarify Requirements (~5 mins)
+- Turn the vague prompt into a clear, testable scope.
+- Define Must-Haves (core flows), Out-of-Scope items, and Non-Functional needs (e.g., concurrency/thread safety).
+- Read the list back to confirm alignment with the interviewer.
+
+2. Identify Entities & Relationships (~5 mins)
+- Extract the meaningful nouns from your requirements.
+- Decide what deserves a Class (holds state or enforces rules) vs. an Enum, Field, or ID.
+- Map basic relationships (has-a, uses, contains) and identify the main orchestrator.
+
+3. Class Design & APIs (~10 mins)
+- Sketch class skeletons (fields, responsibilities, public method signatures) BEFORE writing logic.
+- Apply design patterns only where real variation exists (e.g., Strategy for changing rules, State for lifecycles).
+
+4. Core Logic & Flow Trace (~15–20 mins)
+- Implement or walk through core methods (happy path first, then edge cases and validations).
+- Trace one concrete scenario step-by-step (including at least one error/boundary case) to verify state transitions.
+- Address the hardest part properly (e.g., locking, race conditions, state machine logic).
+
+5. Extensibility & Follow-ups (~5–10 mins)
+- Handle "What if we add X?" questions cleanly.
+- Explain what changes, which class absorbs it, and which classes stay untouched to prove clean boundaries.
+
+Key Habits:
+- Announce each step as you transition so the interviewer can steer you.
+- Skip rigid UML notation; use simple boxes and arrows.
+- Never write method bodies before class skeletons are settled.
