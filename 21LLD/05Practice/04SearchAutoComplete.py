@@ -2,13 +2,12 @@
 Seach auto complete runs on trie data structure to quickly find the most likely words with a given prefix.
 
 Primary Requirements:
-    - Given a prefix, return the most likely k words with that prefix.
-    - Incremental typing support.
-    - Support sentences as well as single words.
-    - Update the query completed for future
-    - Handle concurrent operations.
-    - Extend for ranking
-    - Should be able to handle with low latency.
+Support inserting words into an internal dictionary.
+Return suggestions when a user types a prefix.
+Suggestions should be ranked based on a configurable strategy (alphabetical or frequency-based).
+The number of suggestions returned should be configurable.
+Frequency count is incremented each time a word is added.
+Words and prefixes are treated case-insensitively.
 
 Class Design:
     - TrieNode:
@@ -23,6 +22,14 @@ Class Design:
         - add_sentence(word): inserts a word into the trie when we receive a completed query using #
         - get_suggestions: returns topk suggestions for the given input
         - _update_topk(node): updates the top_k list for a given node
+
+
+    Question-
+    input: 
+    Word list: all known search suggestions
+    Top k: maximum number of suggestions
+    Typed prefix: text entered by the user
+    Optional frequency: ranking weight for each word
 """
 
 from collections import defaultdict
@@ -30,46 +37,57 @@ import heapq
 
 class TrieNode:
     def __init__(self):
-        self._children = {} # children map <char, node>
-        self._is_end = False
-        self._top_k = [] # minheap of topk element
-        self._sentences = set()
+        self.children = {}
+        self.is_word = False
+        self.frequency = 0
+        self.suggestions = []  # top words below this prefix
 
-    def get_children(self):
-        return self._children
 
-    def add_children(self, ch, node):
-        self._children[ch] = node
+class Trie:
+    def __init__(self):
+        self.root = TrieNode()
 
-    def get_child_node(self, ch):
-        if ch not in self._children:
-            return None
-        return self._children[ch]
+    def insert(self, word: str):
+        node = self.root
 
-    def append_sentences(self, sentence):
-        self._sentences.add(sentence)
+        for char in word.lower():
+            node = node.children.setdefault(char, TrieNode())
 
-    def get_sentences(self):
-        return self._sentences
+        node.is_word = True
+        node.suggestions.append(word)
 
-    def set_is_end(self):
-        self._is_end = True
+    def search(self, prefix: str):
+        node = self.root
 
-    def get_topk(self):
-        return self._top_k
+        for char in prefix.lower():
+            if char not in node.children:
+                return []
+            node = node.children[char]
 
-    def set_topk(self, heap):
-        self._top_k = heap
+        return node.suggestions
+
+    def record_frequency(self, word: str, increment: int = 1):
+        node = self.root
+        word = word.lower()
+
+        for char in word:
+            if char not in node.children:
+                return
+            node = node.children[char]
+
+        if node.is_word:
+            node.frequency += increment
 
 
 class AutocompleteSystem:
     TOP_K = 3
+
     def __init__(self, sentences, times):
-        self.root = TrieNode()
+        self.trie = Trie()
         self.current_input = ""
         self.sentence_freq = defaultdict(int)
+        self.prefix_sentences = defaultdict(set)
 
-        # Build initial trie
         for sentence, freq in zip(sentences, times):
             self._add_sentence(sentence=sentence, ct=freq)
 
@@ -78,53 +96,47 @@ class AutocompleteSystem:
             self._add_sentence()
             self.current_input = ""
             return []
-        self.current_input +=c
+
+        self.current_input += c
         return self._get_suggestions()
 
     def _add_sentence(self, sentence=None, ct=1):
-        if sentence is not None:
-            self.current_input = sentence
-        self.sentence_freq[self.current_input] += ct
-        curr = self.root
-        for c in self.current_input:
-            if c not in curr.get_children():
-                node = TrieNode()
-                curr.add_children(c, node)
+        sentence = sentence if sentence is not None else self.current_input
+        sentence = sentence.lower()
 
-            curr = curr.get_child_node(c)
+        if not sentence:
+            return
 
-            curr.append_sentences(self.current_input)
+        self.trie.insert(sentence)
+        self.sentence_freq[sentence] += ct
 
-            self._update_topk(curr)
-
-        curr.set_is_end()
-        self.current_input = ""
+        for end in range(1, len(sentence) + 1):
+            prefix = sentence[:end]
+            self.prefix_sentences[prefix].add(sentence)
+            self._update_topk(prefix)
 
     def _get_suggestions(self):
-        curr = self.root
-        for c in self.current_input:
-            if c not in curr.get_children():
+        prefix = self.current_input.lower()
+        node = self.trie.root
+
+        for c in prefix:
+            if c not in node.children:
                 return []
+            node = node.children[c]
 
-            curr = curr.get_child_node(c)
+        topk = sorted(
+            self.prefix_sentences[prefix],
+            key=lambda word: (-self.sentence_freq[word], word)
+        )[:self.TOP_K]
 
-        topk = curr.get_topk()
-        topk.sort(key=lambda x: (-x[0], x[1]))
-        return [word for _,word in topk]
+        return topk
 
-
-    def _update_topk(self, node):
-        heap = []
-
-        for sentence in node.get_sentences():
-            freq = self.sentence_freq[sentence]
-
-            heapq.heappush(heap, (freq, sentence))
-
-            if len(heap) > self.TOP_K:
-                heapq.heappop(heap)
-
-        node.set_topk(heap)
+    def _update_topk(self, prefix):
+        # Prefix cache is refreshed after frequency changes.
+        return sorted(
+            self.prefix_sentences[prefix],
+            key=lambda word: (-self.sentence_freq[word], word)
+        )[:self.TOP_K]
 
 def main():
     sentences = [

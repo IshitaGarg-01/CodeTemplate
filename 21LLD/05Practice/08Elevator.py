@@ -14,14 +14,14 @@ Scope:
 
 Class Design
 
-RequeestTypeEnum
-- PICKUP_UP
-- PICKUP_DOWN
-- DESTINATION
+RequestTypeEnum
+- PICKUP_UP // external person requesting elevator to go up, hall call needs to know passenger
+- PICKUP_DOWN // external person requesting elevator to go down, hall call needs to know passenger
+- DESTINATION // internal person requesting elevator to go to a floor, calculated based on current floor
 
 Elevator System
 - Elevators
-- request(floor, RequeestTypeEnum)
+- request(floor, RequestTypeEnum)
 - step()
 
 Elevator:
@@ -151,11 +151,11 @@ class ElevatorSystem:
 
         request = Request(floor, request_type)
 
-        best = self.select_best_elevator(request)
+        best = self.select_best_elevator(request)  # best is an elevator object
         if best is None:
             return False
 
-        return best.add_request(request)
+        return best.add_request(request) # calls elevator.add_request(request)
 
     def step(self):
         for elevator in self.elevators:
@@ -182,6 +182,12 @@ class ElevatorSystem:
         """
         moving_elevator = []
         idle_elevator = []
+
+        # 1. moving_elevator: elevators already moving in the requested direction
+        # and whose existing journey will reach the requested floor.
+        # 2. idle_elevator: elevators with no pending work that can serve the request.
+        # 3. fallback elevator: a nearest elevator selected only if neither of the
+        # first two categories provides a suitable elevator.
         dir = DirectionEnum.UP if request.get_request_type() == RequestTypeEnum.PICKUP_UP else DirectionEnum.DOWN
         for elevator in self.elevators:
             if(elevator.direction == DirectionEnum.IDLE):
@@ -189,6 +195,8 @@ class ElevatorSystem:
 
             if elevator.direction != dir:
                 continue
+
+                # if elevator already passes the floor which is requesting 
             if ((dir == DirectionEnum.UP and
                  request.get_floor() < elevator.curr_floor) or
                 (dir == DirectionEnum.DOWN and
