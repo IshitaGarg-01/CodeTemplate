@@ -65,9 +65,11 @@ MessageService:
 - send_message(sender_id, chat_id, content) -> Message
 - get_messages(chat_id, limit, before_seq) -> List[Message]
 
+# Observer design pattern- allows objects to be notified of changes in the system.
 ChatObserver (ABC):
 - on_message(chat_id, message) -> None
 
+# Facade design pattern- simple front door for the complex subsystem of chat application. It gives caller easy interface to interact with the system without exposing the underlying complexity.
 ChatApplication (Facade):
 - user_service
 - chat_service
@@ -110,6 +112,7 @@ class Chat(ABC):
         self.participants: Set[str] = set()
         self.messages: List[Message] = []
         self.created_at = datetime.now()
+        # Each chat numbers its own messages so history has a stable order.
         self._seq_counter = 0
         self._lock = threading.Lock()
 
@@ -120,6 +123,7 @@ class Chat(ABC):
 
     def get_next_seq_num(self) -> int:
         with self._lock:
+            # Locking makes assigning the next number safe if sends happen concurrently.
             self._seq_counter += 1
             return self._seq_counter
 
@@ -225,6 +229,7 @@ class UserService:
 class ChatService:
     def __init__(self):
         self.chats: Dict[str, Chat] = {}
+        # A frozenset makes the pair order-independent: (A, B) is the same chat as (B, A).
         self.direct_chat_index: Dict[frozenset, str] = {}
         self._lock = threading.Lock()
         self._counter = 0
@@ -238,6 +243,7 @@ class ChatService:
 
         with self._lock:
             if key in self.direct_chat_index:
+                # Reuse the existing direct chat instead of creating a duplicate.
                 return self.chats[self.direct_chat_index[key]]
 
             chat_id = self._generate_chat_id()
@@ -313,7 +319,7 @@ class ConsoleChatObserver(ChatObserver):
 
 
 class ChatApplication:
-    """Facade for the chat application"""
+    """Facade: the simple API callers use to coordinate the underlying services."""
 
     def __init__(self):
         self.user_service = UserService()
@@ -325,6 +331,7 @@ class ChatApplication:
         self.observers.append(observer)
 
     def _notify_observers(self, chat_id: str, message: Message):
+        # Notify listeners only after MessageService has successfully stored the message.
         for observer in self.observers:
             observer.on_message(chat_id, message)
 

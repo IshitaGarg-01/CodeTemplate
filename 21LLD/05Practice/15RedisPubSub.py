@@ -32,18 +32,17 @@ Topic:
 - subscribe(subscriber) -> bool
 - unsubscribe(subscriber_id) -> bool
 
-Service(SubscriberMixin, PublisherMixin):
+Publisher:
+- id (str)
+- broker (PubSubBroker)
+- publish(topic_name, payload) -> Message
+
+Subscriber:
 - id (str)
 - name (str)
-
-SubscriberMixin:
 - handler (MessageHandler)
 - subscriptions (Set[str])  # topic names
 - on_message(message: Message) -> bool
-
-PublisherMixin:
-- broker (PubSubBroker)
-- publish(topic_name, payload) -> None
 
 SubscriptionManager:
 - topics (Dict[topic_name, Topic])
@@ -55,6 +54,31 @@ SubscriptionManager:
 - subscribe(subscribe, topic_name) -> bool
 - unsubscribe(subscriber, topic_name) -> bool
 
+
+Message publishing and delivery flow:
+```mermaid
+flowchart LR
+    Publisher -->|publish topic and payload| Broker[PubSubBroker]
+    Broker -->|find topic| Manager[SubscriptionManager]
+    Manager --> Topic
+    Broker -->|create Message| Message
+    Broker -->|submit topic and message| Dispatcher[MessageDispatcher]
+    Dispatcher --> Queue[BlockingQueue]
+    Queue --> Worker
+    Worker --> Strategy{DispatchStrategy}
+    Strategy --> Subscriber
+    Subscriber --> Handler[MessageHandler]
+```
+
+Subscription setup flow:
+```mermaid
+flowchart LR
+    Subscriber -->|register| Broker[PubSubBroker]
+    Broker --> Manager[SubscriptionManager]
+    Subscriber -->|subscribe to topic| Broker
+    Broker -->|find or create| Topic
+    Topic -->|store subscriber| Subscriber
+```
 Worker(threading.Thread):
 - message_dispatcher (MessageDispatcher)
 - run() -> None (runs message_dispatcher.dispatch(topic, message))
@@ -164,8 +188,10 @@ class PrintMessageHandler(MessageHandler):
         print(f"{self.prefix}[{message.topic}] Received: {message.payload}")
         return True
 
-class SubscriberMixin:
-    def __init__(self, handler: MessageHandler = None):
+class Subscriber:
+    def __init__(self, id: str, name: str, handler: MessageHandler = None):
+        self.id = id
+        self.name = name
         self.handler = handler
         self.subscriptions: Set[str] = set()
         self.lock = threading.Lock()
@@ -185,31 +211,23 @@ class SubscriberMixin:
     def on_message(self, message: Message) -> bool:
         if self.handler is None:
             return False
-        return self.handler.handle(message)
+        return self.handler.handle(message) # diff message handler can be used for different subscribers, like one subscriber can have a handler that prints the message, another can have a handler that logs it to a file, etc.
 
-class PublisherMixin:
-    def __init__(self, broker: "PubSubBroker" = None):
+class Publisher:
+    def __init__(self, id: str, broker: "PubSubBroker"):
+        self.id = id
         self.broker = broker
 
     def publish(self, topic_name: str, payload: Any) -> Optional[Message]:
-        if self.broker is None:
-            return False
         return self.broker.publish(self.id, topic_name, payload)
-
-class Service(SubscriberMixin, PublisherMixin):
-    def __init__(self, id: str, name: str, handler: MessageHandler = None, broker: "PubSubBroker" = None):
-        self.id = id
-        self.name = name
-        SubscriberMixin.__init__(self, handler)
-        PublisherMixin.__init__(self, broker)
 
 class Topic:
     def __init__(self, name: str):
         self.name = name
-        self.subscribers: Dict[str, Service] = {}
+        self.subscribers: Dict[str, Subscriber] = {}
         self.lock = threading.Lock()
 
-    def subscribe(self, subscriber: Service) -> bool:
+    def subscribe(self, subscriber: Subscriber) -> bool:
         with self.lock:
             if subscriber.id in self.subscribers:
                 return False
@@ -225,7 +243,7 @@ class Topic:
             subscriber.remove_subscription(self.name)
             return True
 
-    def get_subscribers(self) -> List[Service]:
+    def get_subscribers(self) -> List[Subscriber]:
         with self.lock:
             return list(self.subscribers.values())
 
@@ -237,7 +255,7 @@ class Topic:
 class SubscriptionManager:
     def __init__(self):
         self.topics: Dict[str, Topic] = {}
-        self.subscribers: Dict[str, Service] = {}
+        self.subscribers: Dict[str, Subscriber] = {}
         self.topics_lock = threading.Lock()
         self.subscribers_lock = threading.Lock()
 
@@ -264,14 +282,14 @@ class SubscriptionManager:
         with self.topics_lock:
             return list(self.topics.keys())
 
-    def register_subscriber(self, subscriber: Service) -> bool:
+    def register_subscriber(self, subscriber: Subscriber) -> bool:
         with self.subscribers_lock:
             if subscriber.id in self.subscribers:
                 return False
             self.subscribers[subscriber.id] = subscriber
             return True
 
-    def get_subscriber(self, subscriber_id: str) -> Optional[Service]:
+    def get_subscriber(self, subscriber_id: str) -> Optional[Subscriber]:
         with self.subscribers_lock:
             return self.subscribers.get(subscriber_id)
 
@@ -340,7 +358,7 @@ class Worker(threading.Thread):
             item = self.dispatcher.dispatch_queue.get()
             if item is None:
                 break
-            self.dispatcher.dispatch(item[0], item[1])
+            self.dispatcher.dispatch(item[0], item[1]) # It could be written more directly with the worker calling the strategy itself, but then delivery logic would live in Worker. Keeping it in MessageDispatcher.dispatch() centralizes that logic and keeps workers simple.
 
 class MessageDispatcher:
     def __init__(self, dispatch_strategy: DispatchStrategy, thread_count: int = 10):
@@ -428,7 +446,7 @@ class PubSubBroker:
     def get_topics(self) -> List[str]:
         return self.subscription_manager.get_all_topics()
 
-    def register_subscriber(self, subscriber: Service) -> bool:
+    def register_subscriber(self, subscriber: Subscriber) -> bool:
         return self.subscription_manager.register_subscriber(subscriber)
 
     def unregister_subscriber(self, subscriber_id: str) -> bool:
@@ -471,6 +489,7 @@ class PubSubBroker:
         subscriber_count = topic.get_subscriber_count()
         print(f"[Broker] Publishing to '{topic_name}' ({subscriber_count} subscribers): {payload}")
 
+    #   each topic has its own dispatcher to handle message delivery to subscribers which is created when the topic is created. The dispatcher uses a blocking queue to manage messages and worker threads to process them asynchronously.₹
         self.topic_dispatcher[topic_name].submit(topic, message)
 
     def get_subscriber_count(self, topic_name: str) -> int:
@@ -488,9 +507,9 @@ class PubSubBroker:
             cls._instance = None
 
 
-def create_subscriber(name: str, handler: MessageHandler, broker: PubSubBroker) -> Service:
+def create_subscriber(name: str, handler: MessageHandler, broker: PubSubBroker) -> Subscriber:
     """Factory function to create and register a subscriber"""
-    subscriber = Service(
+    subscriber = Subscriber(
         id=f"sub_{uuid.uuid4().hex[:8]}",
         name=name,
         handler=handler
@@ -547,8 +566,8 @@ if __name__ == "__main__":
     print("Publishing messages...")
     print("-" * 60)
 
-    news_publisher = Service("pub_news", "NewsBot", PrintMessageHandler(prefix="  "), broker)
-    tech_publisher = Service("pub_tech", "TechBot", PrintMessageHandler(prefix="  "), broker)
+    news_publisher = Publisher("pub_news", broker)
+    tech_publisher = Publisher("pub_tech", broker)
 
     news_publisher.publish("news", "Breaking: Major event happened!")
     tech_publisher.publish("tech", "New Python version released!")
@@ -578,3 +597,4 @@ if __name__ == "__main__":
     print("\n" + "=" * 60)
     print("Demo completed!")
     print("=" * 60)
+

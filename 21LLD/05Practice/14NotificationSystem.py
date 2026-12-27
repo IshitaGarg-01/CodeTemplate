@@ -169,37 +169,30 @@ class NotificationProcessor:
 
     def process_notification(self, notification: Notification):
         self.init_ev.wait()
-        if not self.notification_system.strategies:
+        strategy = getattr(notification, "strategy", None)
+
+        if strategy is None or strategy not in self.notification_system.strategies:
+            print(f"No configured strategy selected for notification to {notification.user_id}")
+            if notification.failure_callback:
+                notification.failure_callback(notification)
             return False
 
-        results: Dict[str, bool] = {}
+        try:
+            success = strategy.send_with_retry(notification)
+        except Exception as error:
+            print(f"Strategy {strategy.__class__.__name__} raised exception: {error}")
+            success = False
 
-        with ThreadPoolExecutor(max_workers=len(self.notification_system.strategies)) as executor:
-            future_to_strategy = {
-                executor.submit(strategy.send_with_retry, notification): strategy.__class__.__name__
-                for strategy in self.notification_system.strategies
-            }
+        if success:
+            print(f"Strategy {strategy.__class__.__name__} delivered notification to {notification.user_id}")
+            if notification.success_callback:
+                notification.success_callback(notification)
+        else:
+            print(f"Strategy {strategy.__class__.__name__} failed to deliver notification to {notification.user_id}")
+            if notification.failure_callback:
+                notification.failure_callback(notification)
 
-            for future in as_completed(future_to_strategy):
-                strategy_name = future_to_strategy[future]
-                try:
-                    result = future.result()
-                    results[strategy_name] = result
-                    if not result:
-                        print(f"Strategy {strategy_name} failed to deliver notification to {notification.user_id}")
-                    else:
-                        print(f"Strategy {strategy_name} delivered notification to {notification.user_id}")
-                except Exception as e:
-                    print(f"Strategy {strategy_name} raised exception: {e}")
-                    results[strategy_name] = False
-
-        all_success = all(results.values())
-        any_success = any(results.values())
-
-        if any_success and notification.success_callback:
-            notification.success_callback(notification)
-        if not all_success and notification.failure_callback:
-            notification.failure_callback(notification)
+        return success
 
     def shutdown(self):
         self.init_ev.wait()
