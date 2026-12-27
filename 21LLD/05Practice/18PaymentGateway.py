@@ -21,6 +21,32 @@ Simple flow:
 2. Select a payment method.
 3. PaymentGateway processes the transaction.
 4. The result changes the transaction status to SUCCESS or FAILED.
+
+User / Checkout Page
+        |
+        | select UPI, Card, or Net Banking
+        v
+PaymentMethod
+        |
+        | process(transaction)
+        v
+PaymentService
+        |
+        | choose matching provider
+        v
+UPIProvider / CardProvider / NetBankingProvider
+        |
+        | charge(amount)
+        v
+BankGateway
+        |
+        | external bank/provider response
+        v
+Transaction status: SUCCESS or FAILED
+        |
+        | optional retry
+        v
+PaymentService.retry()
 """
 
 from abc import ABC, abstractmethod
@@ -56,6 +82,45 @@ class BankGateway:
         return self.force_success
 
 
+class PaymentProvider(ABC):
+    @abstractmethod
+    def charge(self, amount: float) -> bool:
+        pass
+
+
+class UPIProvider(PaymentProvider):
+    def __init__(self, upi_id: str, bank_gateway: BankGateway):
+        self.upi_id = upi_id
+        self.bank_gateway = bank_gateway
+
+    def charge(self, amount: float) -> bool:
+        if "@" not in self.upi_id:
+            return False
+        return self.bank_gateway.process("UPI", amount)
+
+
+class CardProvider(PaymentProvider):
+    def __init__(self, card_number: str, bank_gateway: BankGateway):
+        self.card_number = card_number
+        self.bank_gateway = bank_gateway
+
+    def charge(self, amount: float) -> bool:
+        if len(self.card_number) < 12:
+            return False
+        return self.bank_gateway.process("CARD", amount)
+
+
+class NetBankingProvider(PaymentProvider):
+    def __init__(self, bank_name: str, bank_gateway: BankGateway):
+        self.bank_name = bank_name
+        self.bank_gateway = bank_gateway
+
+    def charge(self, amount: float) -> bool:
+        if not self.bank_name:
+            return False
+        return self.bank_gateway.process("NET_BANKING", amount)
+
+
 class PaymentMethod(ABC):
     @abstractmethod
     def process(self, transaction: Transaction) -> bool:
@@ -63,42 +128,30 @@ class PaymentMethod(ABC):
 
 
 class UPIPayment(PaymentMethod):
-    def __init__(self, upi_id: str, bank_gateway: BankGateway):
-        self.upi_id = upi_id
-        self.bank_gateway = bank_gateway
+    def __init__(self, upi_id: str, provider: UPIProvider):
+        self.provider = provider
 
     def process(self, transaction: Transaction) -> bool:
-        if "@" not in self.upi_id:
-            return False
-
-        return self.bank_gateway.process("UPI", transaction.amount)
+        return self.provider.charge(transaction.amount)
 
 
 class CardPayment(PaymentMethod):
-    def __init__(self, card_number: str, bank_gateway: BankGateway):
-        self.card_number = card_number
-        self.bank_gateway = bank_gateway
+    def __init__(self, card_number: str, provider: CardProvider):
+        self.provider = provider
 
     def process(self, transaction: Transaction) -> bool:
-        if len(self.card_number) < 12:
-            return False
-
-        return self.bank_gateway.process("CARD", transaction.amount)
+        return self.provider.charge(transaction.amount)
 
 
 class NetBankingPayment(PaymentMethod):
-    def __init__(self, bank_name: str, bank_gateway: BankGateway):
-        self.bank_name = bank_name
-        self.bank_gateway = bank_gateway
+    def __init__(self, bank_name: str, provider: NetBankingProvider):
+        self.provider = provider
 
     def process(self, transaction: Transaction) -> bool:
-        if not self.bank_name:
-            return False
-
-        return self.bank_gateway.process("NET_BANKING", transaction.amount)
+        return self.provider.charge(transaction.amount)
 
 
-class PaymentGateway:
+class PaymentService:
     def __init__(self, bank_gateway: BankGateway):
         self.bank_gateway = bank_gateway
         self.transactions = {}
@@ -108,6 +161,7 @@ class PaymentGateway:
         self.transactions[transaction.transaction_id] = transaction
         return transaction
 
+    # payment gateway comes after the transaction is created and payment method is selected. It processes the payment and updates the transaction status accordingly.
     def process_payment(self, transaction: Transaction, payment_method: PaymentMethod):
         if transaction.status == TransactionStatus.SUCCESS:
             raise RuntimeError("Transaction already completed")
@@ -135,12 +189,16 @@ class PaymentGateway:
         return self.process_payment(transaction, payment_method)
 
 
+# Backward-compatible name for existing code and interview terminology.
+PaymentGateway = PaymentService
+
 if __name__ == "__main__":
     bank = BankGateway(force_success=True)
-    gateway = PaymentGateway(bank)
+    service = PaymentService(bank)
 
-    transaction = gateway.create_transaction(500)
-    upi = UPIPayment("ishita@upi", bank)
+    transaction = service.create_transaction(500)
+    upi_provider = UPIProvider("ishita@upi", bank)
+    upi = UPIPayment("ishita@upi", upi_provider)
 
-    gateway.process_payment(transaction, upi)
+    service.process_payment(transaction, upi)
     print(transaction.status.value)
