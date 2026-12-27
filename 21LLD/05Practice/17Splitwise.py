@@ -6,7 +6,7 @@ Primary Requirements:
 - Add users and track the amount they owe or are owed.
 - Add an expense with one payer and a list of users who share it.
 - Support equal, exact, and percentage splits.
-- Simplify balances between users by minimizing direct transfers.
+- Simplify balances between users by minimizing direct transfers. Support simplify debts.
 
 Entities:
 - User: user id and name.
@@ -22,7 +22,7 @@ Balance convention:
 
 from abc import ABC, abstractmethod
 from collections import defaultdict
-from typing import List
+from typing import Dict, List
 
 
 class User:
@@ -48,40 +48,48 @@ class Expense:
 
 class SplitStrategy(ABC):
     @abstractmethod
-    def calculate(self, expense: Expense, splits: List[Split]) -> List[Split]:
+    def calculate(self, expense: Expense, users: List[User]) -> List[Split]:
         pass
 
 
 class EqualSplit(SplitStrategy):
-    def calculate(self, expense: Expense, splits: List[Split]) -> List[Split]:
-        if not splits:
+    def calculate(self, expense: Expense, users: List[User]) -> List[Split]:
+        if not users:
             raise ValueError("At least one user must be included in the split")
 
-        share = round(expense.amount / len(splits), 2)
-        return [Split(split.user, share) for split in splits]
+        share = round(expense.amount / len(users), 2)
+        return [Split(user, share) for user in users]
 
 
 class ExactSplit(SplitStrategy):
-    def calculate(self, expense: Expense, splits: List[Split]) -> List[Split]:
-        total = round(sum(split.amount for split in splits), 2)
+    def __init__(self, amounts: Dict[str, float]): # userid to amount mapping
+        self.amounts = amounts
 
-        if total != round(expense.amount, 2):
+    def calculate(self, expense: Expense, users: List[User]) -> List[Split]:
+        if round(sum(self.amounts.values()), 2) != round(expense.amount, 2):
             raise ValueError("Exact split amounts must equal the expense amount")
 
-        return splits
+        return [
+            Split(user, round(self.amounts.get(user.user_id, 0.0), 2))
+            for user in users
+        ]
 
 
 class PercentSplit(SplitStrategy):
-    def calculate(self, expense: Expense, splits: List[Split]) -> List[Split]:
-        if round(sum(split.percent for split in splits), 2) != 100:
+    def __init__(self, percentages: Dict[str, float]): # userid to percentage mapping
+        self.percentages = percentages
+
+    def calculate(self, expense: Expense, users: List[User]) -> List[Split]:
+        if round(sum(self.percentages.values()), 2) != 100:
             raise ValueError("Percent split must add up to 100")
 
-        result = []
-        for split in splits:
-            amount = round(expense.amount * split.percent / 100, 2)
-            result.append(Split(split.user, amount))
-
-        return result
+        return [
+            Split(
+                user,
+                round(expense.amount * self.percentages.get(user.user_id, 0.0) / 100, 2),
+            )
+            for user in users
+        ]
 
 
 class Splitwise:
@@ -98,7 +106,7 @@ class Splitwise:
     def add_expense(
         self,
         expense: Expense,
-        splits: List[Split],
+        users: List[User],
         strategy: SplitStrategy,
     ):
         if expense.amount <= 0:
@@ -107,7 +115,10 @@ class Splitwise:
         if expense.payer.user_id not in self.users:
             raise ValueError("Payer is not registered")
 
-        calculated_splits = strategy.calculate(expense, splits)
+        if not users:
+            raise ValueError("At least one participant is required")
+
+        calculated_splits = strategy.calculate(expense, users)
 
         # Payer paid the complete expense.
         self.balance[expense.payer.user_id] += expense.amount
@@ -186,10 +197,27 @@ if __name__ == "__main__":
     dinner = Expense("e1", "Dinner", 300, alice)
     splitwise.add_expense(
         dinner,
-        [Split(alice), Split(bob), Split(charlie)],
+        [alice, bob, charlie],
         EqualSplit(),
     )
 
+    splitwise.print_balances()
+
+    exact_expense = Expense("e2", "Taxi", 300, bob)
+    splitwise.add_expense(
+        exact_expense,
+        [alice, bob, charlie],
+        ExactSplit({"u1": 120, "u2": 100, "u3": 80}),
+    )
+
+    percent_expense = Expense("e3", "Hotel", 1000, charlie)
+    splitwise.add_expense(
+        percent_expense,
+        [alice, bob, charlie],
+        PercentSplit({"u1": 50, "u2": 30, "u3": 20}),
+    )
+
+    print("\nFinal balances:")
     splitwise.print_balances()
 
     print("Simplified debts:")
