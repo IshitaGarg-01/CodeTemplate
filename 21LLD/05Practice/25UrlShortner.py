@@ -11,6 +11,14 @@ Primary Requirements:
 Entities:
 - ShortUrlRecord
 - UrlShortener
+
+
+record = {
+    "long_url": "https://example.com/very/long/path",
+    "short_code": "aB3x",
+    "access_count": 0,
+}
+
 """
 
 import string
@@ -27,9 +35,10 @@ class ShortUrlRecord:
 
 
 class UrlShortener:
-    def __init__(self):
-        self.code_to_record = {}
-        self.url_to_code = {}
+    def __init__(self, base_url: str = "https://short.ly"):
+        self.base_url = base_url.rstrip("/")
+        self.short_code_to_record = {}
+        self.long_url_to_short_code = {}
         self.counter = 100000
 
     def _encode(self, number: int) -> str:
@@ -47,36 +56,54 @@ class UrlShortener:
         if not long_url:
             raise ValueError("Long URL cannot be empty")
 
-        if long_url in self.url_to_code:
-            return self.url_to_code[long_url]
+        if long_url in self.long_url_to_short_code:
+            return self.long_url_to_short_code[long_url]
 
         if custom_code:
-            if custom_code in self.code_to_record:
+            if custom_code in self.short_code_to_record:
                 raise ValueError("Custom code already exists")
             code = custom_code
         else:
             code = self._encode(self.counter)
             self.counter += 1
 
-            while code in self.code_to_record:
+            while code in self.short_code_to_record:
                 code = self._encode(self.counter)
                 self.counter += 1
 
         record = ShortUrlRecord(long_url, code)
-        self.code_to_record[code] = record
-        self.url_to_code[long_url] = code
+        self.short_code_to_record[code] = record
+        self.long_url_to_short_code[long_url] = code
         return code
 
     def resolve(self, short_code: str) -> str:
-        record = self.code_to_record.get(short_code)
+        record = self.short_code_to_record.get(short_code)
         if record is None:
             raise ValueError("Short URL not found")
 
         record.access_count += 1
         return record.long_url
 
+    def build_short_url(self, short_code: str) -> str:
+        return f"{self.base_url}/{short_code}"
+
+    def get_short_code(self, short_url: str) -> str:
+        prefix = f"{self.base_url}/"
+        if not short_url.startswith(prefix):
+            raise ValueError("Short URL does not belong to this service")
+
+        short_code = short_url[len(prefix):]
+        if not short_code:
+            raise ValueError("Short code is missing")
+        return short_code
+
 
 if __name__ == "__main__":
     shortener = UrlShortener()
+
     code = shortener.shorten("https://example.com/products/1")
-    print(code, shortener.resolve(code))
+    short_url = shortener.build_short_url(code)
+
+    print("Short code:", code)
+    print("Short URL:", short_url)
+    print("Resolved:", shortener.resolve(shortener.get_short_code(short_url)))
